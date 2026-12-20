@@ -1,0 +1,90 @@
+name: Build APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  apk:
+    name: Generate Gym Progreso APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Locate project
+        shell: bash
+        run: |
+          CONFIG=$(find . -name capacitor.config.json \
+            -not -path '*/node_modules/*' \
+            -not -path '*/android/*' \
+            | head -n 1)
+
+          if [ -z "$CONFIG" ]; then
+            echo "ERROR: capacitor.config.json not found"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$CONFIG")
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+          echo "Project directory: $PROJECT_DIR"
+          echo "Project files:"
+          ls -la "$PROJECT_DIR"
+
+      - name: Verify web assets
+        run: |
+          cd "$PROJECT_DIR"
+
+          WEB_DIR=$(node -p "require('./capacitor.config.json').webDir")
+
+          echo "Web directory: $WEB_DIR"
+
+          if [ ! -f "$WEB_DIR/index.html" ]; then
+            echo "ERROR: $WEB_DIR/index.html not found"
+            exit 1
+          fi
+
+          echo "Web assets verified successfully"
+
+      - name: Install dependencies
+        run: cd "$PROJECT_DIR" && npm install
+
+      - name: Add Android platform
+        run: |
+          cd "$PROJECT_DIR"
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Sync Capacitor
+        run: cd "$PROJECT_DIR" && npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR/android"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gym-progreso-apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
